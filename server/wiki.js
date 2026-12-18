@@ -4,8 +4,8 @@ import { makeArticle } from './game.js'
 export async function fetchArticles() {
   const params = new URLSearchParams({
     action: 'query', generator: 'random', grnnamespace: 0, grnlimit: 14,
-    grnfilterredir: 'nonredirects', prop: 'extracts|pageprops', exintro: 1,
-    ppprop: 'displaytitle', exlimit: 'max', format: 'json', formatversion: 2
+    grnfilterredir: 'nonredirects', prop: 'extracts|pageprops|description|categories', exintro: 1,
+    ppprop: 'displaytitle', exlimit: 'max', clshow: '!hidden', cllimit: 'max', format: 'json', formatversion: 2
   })
   const response = await fetch('https://fr.wikipedia.org/w/api.php?' + params, {
     headers: { 'User-Agent': 'PedetixGame/0.1 (local French word game)' },
@@ -14,7 +14,7 @@ export async function fetchArticles() {
   if (!response.ok) throw Error('Wikipédia HTTP ' + response.status)
   const data = await response.json()
   if (data.error) throw Error(data.error.info)
-  return (data.query?.pages || []).map(makeArticle).filter(Boolean)
+  return (data.query?.pages || []).map(makeArticle).filter(article => article?.clue)
 }
 
 // Précharger le prochain tirage pour ne pas ajouter le temps réseau au chrono.

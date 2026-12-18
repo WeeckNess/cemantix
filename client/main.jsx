@@ -39,10 +39,10 @@ function App() {
   const [toast,setToast] = useState('')
   const timer = useRef(null)
   const current = useRef(null)
-  const notify = message => {
+  const notify = (message, duration = 2600) => {
     clearTimeout(timer.current)
     setToast(message)
-    timer.current = setTimeout(() => setToast(''), 2600)
+    timer.current = setTimeout(() => setToast(''), duration)
   }
   useEffect(() => {
     document.documentElement.dataset.theme = light ? 'light' : 'dark'
@@ -69,6 +69,7 @@ function App() {
     socket.on('left',left)
     socket.on('room',next => {
       if (current.current && next.number !== current.current.number) { sound('start'); setToast('') }
+      if (next.vote && next.vote.id !== current.current?.vote?.id) sound('join')
       if (next.phase !== current.current?.phase) {
         open(value => value === 'stop' ? '' : value)
       }
@@ -77,6 +78,7 @@ function App() {
       setRoom({ ...next, offset: next.serverTime - Date.now() })
     })
     socket.on('board',setBoard)
+    socket.on('notice',text => notify(text,5000))
     socket.connect()
     document.addEventListener('pointerdown',unlock,{ once: true })
     document.addEventListener('keydown',unlock,{ once: true })
