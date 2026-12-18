@@ -18,7 +18,10 @@ function endIfDone(room) {
   }
 }
 
-export function gameService(io, store, pool, inviteOrigin = '', validate = validator()) {
+export function gameService(io, store, pool, inviteOrigin = '', validate = validator(), voting = {}) {
+  const { delay, duration, cooldown } = { delay: 20 * 60000, duration: 30000, cooldown: 2 * 60000, ...voting }
+  // Les votes en cours restent en mémoire. Un redémarrage les annule.
+  const ballots = new WeakMap()
   const rooms = new Map()
   const loading = new Set()
   const sockets = room => Array.from(io.sockets.adapter.rooms.get(room.code) || [])
@@ -36,7 +39,70 @@ export function gameService(io, store, pool, inviteOrigin = '', validate = valid
     return rooms.get(code)
   }
 
+  function closeBallot(room) {
+    clearTimeout(ballots.get(room)?.timer)
+    ballots.delete(room)
+  }
+  // Date d'ouverture du prochain vote, ou null s'il n'est plus possible.
+  function voteFrom(room, kind) {
+    if (room.phase !== 'playing' || (kind === 'hint' && (room.hinted || !room.article.clue))) return null
+    return Math.max(room.start + delay, room.retry?.[kind] || 0)
+  }
+  function ballotView(room, player) {
+    const ballot = ballots.get(room)
+    if (!ballot) return
+    const { id, kind, by, end, voters, yes, no } = ballot
+    return {
+      id, kind, by, end, size: voters.size, need: majority(ballot), yes: yes.size, no: no.size,
+      canVote: voters.has(player.id) && !yes.has(player.id) && !no.has(player.id)
+    }
+  }
+  const majority = ballot => Math.floor(ballot.voters.size / 2) + 1
+  const announce = (room, text) => io.to(room.code).emit('notice', text)
+
+  function tally(room, expired = false) {
+    const ballot = ballots.get(room)
+    if (!ballot) return
+    const { kind, voters, yes, no } = ballot
+    const need = majority(ballot)
+    if (yes.size >= need) {
+      closeBallot(room)
+      if (kind === 'skip') return skip(room).catch(e => {
+        if (e.code || e instanceof TypeError) console.error(e)
+        announce(room, e.code ? 'Le serveur a rencontré un problème.' : e.message)
+      })
+      room.hinted = true
+      store.save(room)
+      publish(room)
+      announce(room, 'Vote accepté, voici un indice')
+    } else if (expired || no.size > voters.size - need) {
+      closeBallot(room)
+      room.retry = { ...room.retry, [kind]: Date.now() + cooldown }
+      store.save(room)
+      publish(room)
+      announce(room, 'Vote rejeté, pas de majorité')
+    } else publish(room)
+  }
+  // Un joueur qui part ou qui trouve le titre ne compte plus dans la majorité.
+  function withdraw(room, player) {
+    const ballot = ballots.get(room)
+    if (!ballot?.voters.delete(player.id)) return
+    ballot.yes.delete(player.id)
+    ballot.no.delete(player.id)
+    tally(room)
+  }
+  async function skip(room) {
+    const title = room.article.title.map(t => typeof t === 'string' ? t : t.value).join('')
+    room.phase = 'ended'
+    room.end = Date.now()
+    store.save(room)
+    publish(room, 'all')
+    await newRound(room)
+    announce(room, 'Article passé. C’était « ' + title + ' »')
+  }
+
   function publish(room, boardFor) {
+    if (room.phase !== 'playing') closeBallot(room)
     const players = ranking(room).map(p => ({
       id: p.id, name: p.name, online: connected(room, p), active: p.active,
       points: p.points, wins: p.wins, rank: p.progress.rank,
@@ -51,6 +117,8 @@ export function gameService(io, store, pool, inviteOrigin = '', validate = valid
         invite: inviteOrigin ? inviteOrigin + '/salon/' + room.code : undefined,
         phase: room.phase, number: room.number, start: room.start, end: room.end,
         total: room.article?.total, titleCount: room.article?.titleCount,
+        vote: ballotView(room, p), voteFrom: { hint: voteFrom(room, 'hint'), skip: voteFrom(room, 'skip'), retried: room.retry || {} },
+        clue: room.hinted ? room.article?.clue : undefined,
         serverTime: Date.now(), loading: loading.has(room.code)
       })
       if (boardFor === 'all' || boardFor === p.uid) client.emit('board', privateView(room, p))
@@ -58,6 +126,34 @@ export function gameService(io, store, pool, inviteOrigin = '', validate = valid
     if (!sockets(room).length && !loading.has(room.code)) rooms.delete(room.code)
   }
 
+  async function newRound(room) {
+    loading.add(room.code)
+    publish(room)
+    let article
+    try {
+      article = await pool.draw(room.used)
+    } catch {
+      throw Error('Wikipédia ne répond pas. Réessaie dans un instant.')
+    } finally {
+      loading.delete(room.code)
+      if (!article) publish(room)
+    }
+    if (!room.players.some(p => p.active)) return publish(room)
+    room.number++
+    room.phase = 'playing'
+    room.article = article
+    room.used.push(article.pageid)
+    room.start = Date.now()
+    room.end = null
+    room.hinted = false
+    room.retry = {}
+    for (const p of room.players) {
+      p.progress = newProgress()
+      p.playing = p.active
+    }
+    store.save(room)
+    publish(room, 'all')
+  }
   function passHost(room) {
     const next = room.players.find(p => p.active && connected(room,p)) || room.players.find(p => p.active)
     room.host = next?.id
@@ -151,30 +247,7 @@ export function gameService(io, store, pool, inviteOrigin = '', validate = valid
     on('start', async (_, room) => {
       asHost(room)
       if (loading.has(room.code) || room.phase === 'playing') throw Error('La manche est déjà en cours.')
-      loading.add(room.code)
-      publish(room)
-      let article
-      try {
-        article = await pool.draw(room.used)
-      } catch {
-        throw Error('Wikipédia ne répond pas. Réessaie dans un instant.')
-      } finally {
-        loading.delete(room.code)
-        if (!article) publish(room)
-      }
-      if (!room.players.some(p => p.active)) return publish(room)
-      room.number++
-      room.phase = 'playing'
-      room.article = article
-      room.used.push(article.pageid)
-      room.start = Date.now()
-      room.end = null
-      for (const p of room.players) {
-        p.progress = newProgress()
-        p.playing = p.active
-      }
-      store.save(room)
-      publish(room, 'all')
+      await newRound(room)
     })
     on('guess', async ({ word, number }, room) => {
       if (!room || room.phase !== 'playing' || number !== room.number) throw Error('Cette manche est terminée.')
@@ -197,7 +270,36 @@ export function gameService(io, store, pool, inviteOrigin = '', validate = valid
       store.save(room)
       publish(room, room.phase === 'ended' ? 'all' : uid)
       result.item = p.progress.history[result.index]
+      if (result.rank) withdraw(room, p)
       return result
+    })
+    on('callVote', ({ kind, number }, room) => {
+      if (!room || room.phase !== 'playing' || number !== room.number) throw Error('Cette manche est terminée.')
+      if (!['hint', 'skip'].includes(kind)) throw Error('Vote inconnu.')
+      const p = lookup(room,uid)
+      if (!p.active || p.progress.rank) throw Error('Tu as déjà terminé cette manche.')
+      if (ballots.has(room)) throw Error('Un vote est déjà en cours.')
+      const from = voteFrom(room, kind)
+      if (from === null) throw Error('Aucun autre indice pour cet article.')
+      if (Date.now() < from) throw Error('Ce vote n’est pas encore disponible.')
+      const voters = room.players.filter(v => v.active && !v.progress.rank && connected(room,v)).map(v => v.id)
+      ballots.set(room, {
+        id: randomUUID(), kind, by: p.name, end: Date.now() + duration,
+        voters: new Set(voters), yes: new Set([p.id]), no: new Set(),
+        timer: setTimeout(() => {
+          if (rooms.get(room.code) === room) tally(room, true)
+        }, duration).unref()
+      })
+      tally(room)
+    })
+    on('vote', ({ id, yes }, room) => {
+      const ballot = room && ballots.get(room)
+      if (!ballot || ballot.id !== id) throw Error('Ce vote est terminé.')
+      const p = lookup(room,uid)
+      if (!ballot.voters.has(p.id)) throw Error('Tu ne participes pas à ce vote.')
+      if (ballot.yes.has(p.id) || ballot.no.has(p.id)) throw Error('Tu as déjà voté.')
+      ballot[yes === true ? 'yes' : 'no'].add(p.id)
+      tally(room)
     })
     on('stop', (number, room) => {
       asHost(room)
@@ -220,6 +322,7 @@ export function gameService(io, store, pool, inviteOrigin = '', validate = valid
       endIfDone(room)
       store.save(room)
       publish(room, 'all')
+      withdraw(room, p)
     })
     on('stats', () => store.stats(uid))
     socket.on('disconnect', () => {

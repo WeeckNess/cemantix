@@ -1,5 +1,6 @@
 import { parseDocument } from 'htmlparser2'
 import { fold } from './language.js'
+import { makeClue } from './clue.js'
 
 const block = new Set(['p', 'div', 'br', 'li', 'ul', 'ol', 'blockquote', 'dl', 'dt', 'dd'])
 const skip = new Set(['style', 'script', 'table', 'figure', 'noscript', 'math', 'img'])
@@ -71,5 +72,5 @@ export function makeArticle(page) {
   const titleCount = id
   const body = tokens(page.extract)
   if (titleCount === 0 || id - titleCount < 100 || id - titleCount > 500) return
-  return { pageid: page.pageid, title, body, titleCount, total: id - titleCount }
+  return { pageid: page.pageid, title, body, titleCount, total: id - titleCount, clue: makeClue(page, title) }
 }

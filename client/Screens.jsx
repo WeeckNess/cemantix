@@ -100,6 +100,9 @@ export function Rules() {
     <p>Clique sur un masque pour connaître sa longueur. Une proposition proche s’y affiche en gras. Plus elle est épaisse, plus elle est proche. Survole-la pour voir son score. Seul le meilleur indice reste.</p>
     <p>Une découverte s’allume en <b>vert</b>. Clique sur une proposition dans l’historique pour la revoir. Toutes les occurrences révélées comptent.</p>
     <p>🟩 compte les correspondances dans le texte et le titre, variantes comprises. 🟨 compte les indices ajoutés ou améliorés par cet essai. Ces chiffres restent dans ton historique.</p>
+    <h3>Vote avec le salon</h3>
+    <p>Après 20 minutes, chacun peut lancer un vote pour obtenir un indice ou passer l’article. Il dure 30 secondes et demande la majorité absolue des joueurs connectés qui cherchent encore. Ne pas voter revient à voter non. Après un refus, le même vote est bloqué 2 minutes.</p>
+    <p>L’indice donne une catégorie et la description courte de la page, une seule fois par manche. Passer l’article révèle son titre et lance la manche suivante. Les points déjà gagnés sont conservés.</p>
     <h3>Ajuste la lecture</h3>
     <p>Utilise − et + pour modifier le zoom. Clique sur le pourcentage pour voir tout l’article. Fais glisser les séparateurs pour changer la largeur des colonnes. Un double-clic rétablit leur largeur initiale.</p>
     <h3>Classement</h3>

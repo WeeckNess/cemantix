@@ -9,7 +9,7 @@ import { openStore } from './store.js'
 import { wikiPool } from './wiki.js'
 import { listener, printLinks, reportOccupied } from '../scripts/instance.js'
 
-export function start({ host = '127.0.0.1', port = 3000, file = 'data/game.sqlite', pool = wikiPool(), validate } = {}) {
+export function start({ host = '127.0.0.1', port = 3000, file = 'data/game.sqlite', pool = wikiPool(), validate, voting } = {}) {
   mkdirSync('data', { recursive: true })
   const store = openStore(file)
   const app = express()
@@ -22,7 +22,7 @@ export function start({ host = '127.0.0.1', port = 3000, file = 'data/game.sqlit
     .flatMap(([, addresses]) => addresses)
     .find(net => net.family === 'IPv4' && !net.internal)
   const inviteOrigin = localAddress ? 'http://' + localAddress.address + ':' + port : ''
-  gameService(io, store, pool, inviteOrigin, validate)
+  gameService(io, store, pool, inviteOrigin, validate, voting)
   server.listen(port, host)
   return { server, close: () => new Promise(resolve => io.close(() => { store.close(); resolve() })) }
 }

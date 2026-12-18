@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Clock3, Trophy, Crown, History, BookOpen, CornerDownLeft, Flag, Square, Link2, ExternalLink, Sparkles, Check, Keyboard } from 'lucide-react'
 import { sound, time, place, copy, url } from './utils'
 import { StartButton } from './Screens'
+import { VoteButtons, VoteBanner, Clue } from './Votes'
 import { usePanels, PanelButtons, Divider, useZoomControl } from './ReadingTools'
 
 function Timer({ start, end, offset }) {
@@ -217,11 +218,13 @@ export function Game(props) {
   const common = { selected, pick, flash, focus }
   return <main className="game">
     {celebrate && <Confetti/>}
+    {room.vote && <VoteBanner key={room.vote.id} room={room} act={act} focus={focus} connected={connected}/>}
     <div className="gameBar">
       <span className="round"><Flag size={17}/>{ended ? 'Fin de la manche' : 'Manche'} {room.number}</span>
       <Timer start={room.start} end={me.finishedAt || room.end} offset={room.offset}/>
       <div className="gameActions">
         <PanelButtons layout={layout}/>
+        {!ended && !me.rank && <VoteButtons room={room} act={act} focus={focus} connected={connected}/>}
         <button onClick={() => copy(room.invite || location.href,notify)}><Link2/>Inviter</button>
         {isHost && !ended && <button className="stop" onClick={() => open('stop')}><Square/>Arrêter la manche</button>}
       </div>
@@ -244,6 +247,7 @@ export function Game(props) {
           {zoomControl}
           <span>Titre {me.titleHits} / {room.titleCount}</span>
         </div>
+        {room.clue && <Clue list={room.clue}/>}
         <article ref={article} onScroll={() => pick(null)}>
           <h2><Words list={board.title} {...common}/></h2>
           <div className="text"><Words list={board.body} {...common}/></div>
